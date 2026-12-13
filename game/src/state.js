@@ -8,6 +8,8 @@ export function createGame(seed = 1) {
     money: 30, lifetime: 0, bestValue: 0, tackle: { rod: 0, line: 0, reel: 0, lure: 0 },
     phase: 'aim', overlay: 'title', aim: { x: 700, y: 470 }, power: 0, powerDir: 1, castQuality: 'good',
     lure: null, wait: null, fight: null, card: null, dayLog: [], journal: {}, toasts: [], splashes: [], fishes: [], buttons: [], input: null,
+    boat: { y: 0, vy: 0, tilt: 0, vtilt: 0 },
+    effects: [], shake: { amp: 0, time: 0, duration: 0, seed: 0 }, celebration: null, staging: false,
   };
   populate(game);
   return game;

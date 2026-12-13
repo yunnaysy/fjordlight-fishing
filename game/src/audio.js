@@ -58,4 +58,32 @@ export const sfx = {
   },
   coin() { tone(1318.5, 0.12, 'triangle', 0.08); tone(1760, 0.2, 'triangle', 0.07, 0.07); },
   deny() { tone(220, 0.15, 'square', 0.05); },
+
+  strikeImpact() {
+    tone(105, 0.18, 'triangle', 0.32, 0, 80);
+    tone(720, 0.07, 'sine', 0.16);
+    tone(240, 0.22, 'triangle', 0.16, 0.01, 180);
+    noise(0.08, 'highpass', 2600, 0.12);
+  },
+  miss() {
+    tone(520, 0.10, 'sine', 0.13, 0, 380);
+    tone(360, 0.16, 'sine', 0.11, 0.09, 240);
+  },
+  lineSnap() {
+    tone(1600, 0.12, 'sawtooth', 0.10, 0, 500);
+    noise(0.12, 'highpass', 3200, 0.30);
+    tone(90, 0.28, 'sine', 0.22, 0.04, 50);
+    const f = noise(0.45, 'lowpass', 1400, 0.14);
+    if (f) f.frequency.exponentialRampToValueAtTime(180, ctx.currentTime + 0.45);
+  },
+  escaped() {
+    tone(1200, 0.16, 'sine', 0.08, 0, 300);
+    tone(80, 0.3, 'sine', 0.14, 0.04, 50);
+    const f = noise(0.5, 'lowpass', 900, 0.12);
+    if (f) f.frequency.exponentialRampToValueAtTime(120, ctx.currentTime + 0.5);
+  },
+  happyCatch() {
+    [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((n, i) => tone(n, 0.55, 'sine', 0.10, i * 0.075));
+    tone(2093, 0.5, 'triangle', 0.05, 0.35);
+  },
 };

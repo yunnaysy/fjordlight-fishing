@@ -6,6 +6,7 @@ export const SURFACE = 352;      // the near waterline: below it the cutaway sho
 export const PX_PER_M = 6;       // underwater depth scale
 export const ROD_BASE = { x: 232, y: 300 };
 export const HOOK_POINT = { x: 300, y: SURFACE + 10 };
+export const HOOKED_SCALE = 2.2;       // a hooked fish is drawn larger than a swimming one
 
 export const depthToY = (m) => SURFACE + m * PX_PER_M;
 export const yToDepth = (y) => Math.max(0, (y - SURFACE) / PX_PER_M);

@@ -1,10 +1,12 @@
 // The fishing loop: aim, charge, cast, sink, nibble, strike, fight, land.
-import { W, SURFACE, HOOK_POINT, ROD_BASE, depthToY, yToDepth, clamp } from './layout.js';
+import { W, SURFACE, HOOK_POINT, ROD_BASE, HOOKED_SCALE, depthToY, yToDepth, clamp } from './layout.js';
 import { gear } from './tackle.js';
 import { priceOf, RARITY } from './species.js';
 import { removeFish } from './fishes.js';
 import { rodPose } from './angler.js';
 import { sfx } from './audio.js';
+import { spawnStrike, spawnMiss, spawnBreak } from './effects.js';
+import { spawnCelebration } from './celebration.js';
 
 export function toast(game, text, tone = 'info') { game.toasts.push({ text, tone, age: 0 }); if (game.toasts.length > 3) game.toasts.shift(); }
 
@@ -31,10 +33,10 @@ function enterWater(game) {
 
 export function updateFishing(game, dt, input) {
   if (game.phase === 'aim') {
-    game.aim.x = clamp(input.mx, 340, W - 20); game.aim.y = clamp(input.my, SURFACE + 24, 700);
+    game.aim.x = clamp(input.aimX, 340, W - 20); game.aim.y = clamp(input.aimY, SURFACE + 24, 700);
     if (input.pressed) startCharge(game);
   } else if (game.phase === 'charge') {
-    game.aim.x = clamp(input.mx, 340, W - 20); game.aim.y = clamp(input.my, SURFACE + 24, 700);
+    game.aim.x = clamp(input.aimX, 340, W - 20); game.aim.y = clamp(input.aimY, SURFACE + 24, 700);
     game.power += game.powerDir * dt * 0.85;
     if (game.power > 1) { game.power = 1; game.powerDir = -1; } if (game.power < 0) { game.power = 0; game.powerDir = 1; }
     if (input.released || !input.down) releaseCast(game);
@@ -70,33 +72,39 @@ function updateWait(game, dt, input) {
     if (w.stage === 'approach' && d < 22) { w.stage = 'nibble'; w.timer = 0; w.nextNibble = 0.4 + game.rng() * 0.6; w.needed = game.rng.int(1, 3); }
     else if (w.stage === 'approach' && w.timer > 7) { spook(game, 'It lost interest'); return; }
     if (w.stage === 'nibble') {
-      if (input.pressed) { spook(game, 'Too early: the fish spooked'); return; }
+      if (input.pressed) { spook(game, 'Too early: the fish spooked', true); return; }
       if (w.timer > w.nextNibble) { w.nibbles++; w.timer = 0; w.nextNibble = 0.45 + game.rng() * 0.7; l.y += 5; sfx.nibble(); if (w.nibbles >= w.needed) { w.stage = 'bite'; w.timer = 0; sfx.bite(); game.splashes.push({ x: l.x, age: 0, life: 0.6, size: 0.4 }); } }
     } else if (w.stage === 'bite') {
       l.y += 18 * dt;
       if (input.pressed) { hook(game, f); return; }
-      if (w.timer > 0.85) { spook(game, 'Missed the strike'); return; }
+      if (w.timer > 0.85) { spook(game, 'Missed the strike', true); return; }
     }
   }
 }
 
-function spook(game, msg) {
+function spook(game, msg, missed = false) {
   const f = game.wait.suitor; if (f) { f.mood = 'flee'; f.cool = 2.5; f.vx = (f.x > game.lure.x ? 1 : -1) * 60; }
-  game.wait.suitor = null; game.wait.stage = 'drift'; sfx.escape(); toast(game, msg, 'warn');
+  game.wait.suitor = null; game.wait.stage = 'drift';
+  if (missed) spawnMiss(game, game.lure.x, game.lure.y); else sfx.escape();
+  toast(game, msg, 'warn');
 }
 
 export function hook(game, fish) {
   fish.mood = 'hooked';
-  game.fight = { fish, sp: fish.sp, kg: fish.kg, x: fish.x, y: fish.y, mouthX: fish.x, mouthY: fish.y, tension: 0.35, stamina: 1, run: 0, runDir: 1, runTimer: 0.8, snapT: 0, slackT: 0, click: 0, heading: -1, phase: 0, time: 0 };
-  game.phase = 'fight'; game.lure = null; game.wait = null; toast(game, 'Hooked! Hold to reel, ease off when the line burns', 'good');
+  game.fight = { fish, sp: fish.sp, kg: fish.kg, x: fish.x, y: fish.y, mouthX: fish.x, mouthY: fish.y, tension: 0.35, stamina: 1, run: 0, runDir: 1, runTimer: 0.8, snapT: 0, slackT: 0, click: 0, heading: -1, phase: 0, time: 0, thrash: 0.2, splashClock: 0.3, hookKick: 1 };
+  game.phase = 'fight'; game.lure = null; game.wait = null;
+  game.boat.vy += 3.2;
+  spawnStrike(game, fish.x, fish.y);
+  toast(game, 'Hooked! Hold to reel, ease off when the line burns', 'good');
 }
 
 /** Tension mini-game: reeling and fish runs push the line toward its limit; steering against a run relieves it. */
 function updateFight(game, dt, input) {
   const f = game.fight; const line = gear(game, 'line'), reel = gear(game, 'reel'); const { rng } = game;
   f.time += dt; f.phase += dt * 9;
+  f.hookKick = Math.max(0, f.hookKick - dt * 3);
   const reeling = input.down;
-  const steer = (input.keys.KeyA || input.keys.ArrowLeft) ? -1 : (input.keys.KeyD || input.keys.ArrowRight) ? 1 : 0;
+  const steer = input.steer || ((input.keys.KeyA || input.keys.ArrowLeft) ? -1 : (input.keys.KeyD || input.keys.ArrowRight) ? 1 : 0);
   f.runTimer -= dt;
   if (f.run > 0) f.run -= dt;
   else if (f.runTimer <= 0) { f.run = rng.range(0.6, 1.5) * (0.4 + f.stamina); f.runDir = rng.chance(0.5) ? -1 : 1; f.runTimer = rng.range(1.4, 3.4) / (f.sp.strength + 0.5); }
@@ -115,7 +123,20 @@ function updateFight(game, dt, input) {
   else f.heading = dx > 0 ? 1 : -1;
   f.x = clamp(f.x, 320, W - 20); f.y = clamp(f.y, SURFACE + 16, 690);
   f.stamina = clamp(f.stamina - dt * (0.03 + f.tension * 0.13) / f.sp.stamina, 0, 1);
-  const L = f.fish.len * 1.7; f.mouthX = f.x + f.heading * L * 0.5; f.mouthY = f.y;
+
+  const surfaceRun = clamp(1 - (f.y - SURFACE) / 130, 0, 1);
+  const thrashTarget = clamp((running ? 0.62 : 0.20) + f.tension * 0.38 + surfaceRun * 0.22, 0, 1.35);
+  f.thrash += (thrashTarget - f.thrash) * Math.min(1, dt * 5);
+  f.splashClock -= dt;
+  if (f.splashClock <= 0) {
+    f.splashClock = 0.42 + rng() * 0.7;
+    if (f.y < SURFACE + 118 && (running || f.tension > 0.5)) {
+      game.splashes.push({ x: f.x, age: 0, life: 0.75, size: 0.45 + f.thrash * 0.55 });
+      if (rng.chance(0.4)) sfx.splash(0.4 + f.thrash * 0.4);
+    }
+  }
+
+  const L = f.fish.len * HOOKED_SCALE; f.mouthX = f.x + f.heading * L * 0.5; f.mouthY = f.y;
 
   if (f.tension > 0.97) { f.snapT += dt; if (f.snapT > 0.25 && rng.chance(dt * 6)) sfx.strain(f.tension); } else f.snapT = Math.max(0, f.snapT - dt * 2);
   if (f.tension < 0.13) f.slackT += dt; else f.slackT = 0;
@@ -125,25 +146,46 @@ function updateFight(game, dt, input) {
 }
 
 function endFight(game, how) {
-  const f = game.fight; game.phase = 'aim'; game.fight = null;
-  if (how === 'snap') { sfx.snap(); toast(game, 'The line snapped! A stronger line holds heavier fish', 'bad'); f.fish.mood = 'flee'; f.fish.cool = 3; f.fish.x = f.x; f.fish.y = f.y; return; }
-  if (how === 'slack') { sfx.escape(); toast(game, 'Too much slack: it shook the hook', 'warn'); f.fish.mood = 'flee'; f.fish.cool = 3; f.fish.x = f.x; f.fish.y = f.y; return; }
-  game.splashes.push({ x: HOOK_POINT.x + 10, age: 0, life: 1, size: 1.2 }); sfx.splash(1.2);
+  const f = game.fight;
+  const tip = rodPose(game).tip;
+  game.phase = 'aim'; game.fight = null;
+  if (how === 'snap' || how === 'slack') {
+    spawnBreak(game, how === 'snap' ? 'snap' : 'escaped', { x1: tip.x, y1: tip.y, x2: f.mouthX, y2: f.mouthY });
+    game.boat.vy -= 4;
+    toast(game, how === 'snap' ? 'The line snapped! A stronger line holds heavier fish' : 'Too much slack: it shook the hook', how === 'snap' ? 'bad' : 'warn');
+    const fish = f.fish; fish.mood = 'flee'; fish.cool = 3; fish.x = f.x; fish.y = f.y;
+    fish.vx = (f.runDir || 1) * 95; fish.vy = 34;
+    return;
+  }
+  const sx = HOOK_POINT.x + 10;
+  game.splashes.push({ x: sx, age: 0, life: 1.25, size: 1.65 });
+  game.splashes.push({ x: sx + 24, age: 0.12, life: 1.0, size: 1.0 });
+  game.boat.vy -= 7;
+  sfx.splash(1.5);
   landCatch(game, f.fish);
 }
 
 /** Record a landed fish in the day's ledger, the purse and the journal, and show its card. */
 export function landCatch(game, fish) {
   const value = priceOf(fish.sp, fish.kg);
+  const old = {
+    catch: game.dayLog.length,
+    haul: game.dayLog.reduce((s, r) => s + r.value, 0),
+    purse: game.money,
+  };
   const entry = game.journal[fish.sp.id];
   const isNew = !entry; const isBest = !!entry && fish.kg > entry.best;
   game.journal[fish.sp.id] = { count: (entry ? entry.count : 0) + 1, best: Math.max(fish.kg, entry ? entry.best : 0), first: entry ? entry.first : game.day };
   const rec = { id: fish.sp.id, name: fish.sp.name, kg: fish.kg, value, hour: game.hour, depth: Math.round(yToDepth(fish.y)) };
   game.dayLog.push(rec); game.money += value; game.lifetime += value;
-  game.card = { fish, value, isNew, isBest, rec };
-  game.overlay = 'card';
+  game.card = { fish, value, isNew, isBest, rec, age: 0 };
+  game.overlay = 'breach';
+  game.breachUntil = game.t + 0.55;
   removeFish(game, fish);
-  const rare = fish.sp.rarity === 'rare' || fish.sp.rarity === 'legendary';
-  sfx.chime(rare || isNew); sfx.coin();
+  spawnCelebration(game, {
+    x: HOOK_POINT.x - 50, y: SURFACE + 12, value,
+    from: old,
+    to: { catch: game.dayLog.length, haul: game.dayLog.reduce((s, r) => s + r.value, 0), purse: game.money },
+  });
   if (RARITY[fish.sp.rarity]) game.bestValue = Math.max(game.bestValue, value);
 }

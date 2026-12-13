@@ -13,8 +13,14 @@ await page.goto('http://localhost:8138/index.html?seed=11');
 await page.waitForFunction(() => window.__fjord.ready);
 const st = () => page.evaluate(() => { const g = window.__fjord.game; return { phase: g.phase, overlay: g.overlay, stage: g.wait && g.wait.stage, t: g.fight && +g.fight.tension.toFixed(2), log: g.dayLog.length, money: g.money }; });
 await page.mouse.move(640, 400); await page.keyboard.press('Space'); await page.waitForTimeout(300);
+
+// Verify the on-screen primary control: aim in the water, then press & hold the CAST button.
+await page.mouse.move(640, 400);
+await page.mouse.move(1181, 690); await page.mouse.down(); await page.waitForTimeout(300); await page.mouse.up();
+console.log('on-screen cast', JSON.stringify(await st()));
+
 let landed = 0;
-for (let attempt = 0; attempt < 6 && landed < 2; attempt++) {
+for (let attempt = 0; attempt < 10 && landed < 2; attempt++) {
   await page.mouse.move(560, 430); await page.mouse.down(); await page.waitForTimeout(450); await page.mouse.up();
   for (let i = 0; i < 160; i++) {
     const s = await st();
