@@ -24,6 +24,5 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 ## Layout
 - `game/src/` — one job per module: sky, water, fishes, angler, fishing loop, HUD, panels, audio, tackle, species.
-- `tools/` — headless screenshot and play-test scripts.
 
 MIT licensed.
