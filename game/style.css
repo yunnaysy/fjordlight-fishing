@@ -1,0 +1,3 @@
+html, body { margin: 0; height: 100%; background: #0d1a24; overflow: hidden; }
+#stage { position: fixed; inset: 0; display: grid; place-items: center; }
+#view { display: block; width: min(100vw, calc(100vh * 16 / 9)); height: auto; aspect-ratio: 16 / 9; cursor: crosshair; image-rendering: auto; }
